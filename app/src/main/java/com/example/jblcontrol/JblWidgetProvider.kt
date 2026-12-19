@@ -7,8 +7,10 @@ import android.appwidget.AppWidgetProvider
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
 import android.widget.RemoteViews
@@ -22,6 +24,7 @@ class JblWidgetProvider : AppWidgetProvider() {
         const val ACTION_SEND_CMD = "com.example.jblcontrol.ACTION_SEND_CMD"
         const val EXTRA_HEX = "extra_hex"
         const val EXTRA_NAME = "extra_name"
+        const val EXTRA_MODE_ID = "extra_mode_id"
 
         const val MAC_ADDRESS = "A8:E6:E8:32:57:F3"
         val SERVICE_UUID: UUID = UUID.fromString("00000000-0000-0000-0000-99aabbccddeeff")
@@ -35,26 +38,45 @@ class JblWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) {
-            val views = RemoteViews(context.packageName, R.layout.widget_jbl)
-
-            views.setOnClickPendingIntent(R.id.btn_anc, getPendingIntent(context, 1, CMD_ANC, "ANC"))
-            views.setOnClickPendingIntent(R.id.btn_ambient, getPendingIntent(context, 2, CMD_AMBIENT, "Ambient Aware"))
-            views.setOnClickPendingIntent(R.id.btn_talkthru, getPendingIntent(context, 3, CMD_TALKTHRU, "TalkThru"))
-            views.setOnClickPendingIntent(R.id.btn_off, getPendingIntent(context, 4, CMD_OFF, "Off"))
-
+            val views = buildRemoteViews(context, 0)
             appWidgetManager.updateAppWidget(appWidgetId, views)
         }
     }
 
-    private fun getPendingIntent(context: Context, reqCode: Int, hex: String, name: String): PendingIntent {
+    private fun buildRemoteViews(context: Context, flashModeId: Int): RemoteViews {
+        val views = RemoteViews(context.packageName, R.layout.widget_jbl)
+
+        views.setOnClickPendingIntent(R.id.btn_anc, getPendingIntent(context, 1, CMD_ANC, "ANC"))
+        views.setOnClickPendingIntent(R.id.btn_ambient, getPendingIntent(context, 2, CMD_AMBIENT, "Ambient Aware"))
+        views.setOnClickPendingIntent(R.id.btn_talkthru, getPendingIntent(context, 3, CMD_TALKTHRU, "TalkThru"))
+        views.setOnClickPendingIntent(R.id.btn_off, getPendingIntent(context, 4, CMD_OFF, "Off"))
+
+        val orange = Color.parseColor("#F15A24")
+        val white = Color.parseColor("#E0E0E0")
+
+        views.setTextColor(R.id.text_anc, if (flashModeId == 1) orange else white)
+        views.setTextColor(R.id.text_ambient, if (flashModeId == 2) orange else white)
+        views.setTextColor(R.id.text_talkthru, if (flashModeId == 3) orange else white)
+        views.setTextColor(R.id.text_off, if (flashModeId == 4) orange else white)
+
+        views.setInt(R.id.icon_anc, "setColorFilter", if (flashModeId == 1) orange else white)
+        views.setInt(R.id.icon_ambient, "setColorFilter", if (flashModeId == 2) orange else white)
+        views.setInt(R.id.icon_talkthru, "setColorFilter", if (flashModeId == 3) orange else white)
+        views.setInt(R.id.icon_off, "setColorFilter", if (flashModeId == 4) orange else white)
+
+        return views
+    }
+
+    private fun getPendingIntent(context: Context, modeId: Int, hex: String, name: String): PendingIntent {
         val intent = Intent(context, JblWidgetProvider::class.java).apply {
             action = ACTION_SEND_CMD
+            putExtra(EXTRA_MODE_ID, modeId)
             putExtra(EXTRA_HEX, hex)
             putExtra(EXTRA_NAME, name)
         }
         return PendingIntent.getBroadcast(
             context,
-            reqCode,
+            modeId,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -65,23 +87,32 @@ class JblWidgetProvider : AppWidgetProvider() {
         if (intent.action == ACTION_SEND_CMD) {
             val hex = intent.getStringExtra(EXTRA_HEX) ?: return
             val modeName = intent.getStringExtra(EXTRA_NAME) ?: ""
+            val modeId = intent.getIntExtra(EXTRA_MODE_ID, 0)
 
             val pendingResult = goAsync()
             thread {
-                sendHexCommand(context, hex, modeName)
+                val success = sendHexCommand(context, hex, modeName)
+                if (success) {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val ids = manager.getAppWidgetIds(ComponentName(context, JblWidgetProvider::class.java))
+                    
+                    for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, modeId))
+                    Thread.sleep(1200)
+                    for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, 0))
+                }
                 pendingResult.finish()
             }
         }
     }
 
     @SuppressLint("MissingPermission")
-    private fun sendHexCommand(context: Context, hex: String, modeName: String) {
+    private fun sendHexCommand(context: Context, hex: String, modeName: String): Boolean {
         val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager
         val adapter = bluetoothManager.adapter
 
         if (adapter == null || !adapter.isEnabled) {
             showToast(context, "Включите Bluetooth")
-            return
+            return false
         }
 
         val device = adapter.getRemoteDevice(MAC_ADDRESS)
@@ -92,7 +123,7 @@ class JblWidgetProvider : AppWidgetProvider() {
             socket.connect()
         } catch (se: SecurityException) {
             showToast(context, "Нет прав Bluetooth! Откройте приложение JBL Control")
-            return
+            return false
         } catch (e: Exception) {
             try {
                 socket?.close()
@@ -100,20 +131,22 @@ class JblWidgetProvider : AppWidgetProvider() {
                 socket = m.invoke(device, RFCOMM_CHANNEL) as BluetoothSocket
                 socket.connect()
             } catch (e2: Exception) {
-                showToast(context, "Ошибка связи с JBL (попробуйте закрыть приложение JBL)")
-                return
+                showToast(context, "Ошибка связи с JBL")
+                return false
             }
         }
 
-        try {
+        return try {
             val outStream = socket!!.outputStream
             outStream.write(hex.hexToByteArray())
             outStream.flush()
             Thread.sleep(150)
             socket.close()
             showToast(context, "JBL: $modeName")
+            true
         } catch (e: Exception) {
             showToast(context, "Ошибка отправки команды")
+            false
         }
     }
 
