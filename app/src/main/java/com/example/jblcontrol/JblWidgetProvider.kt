@@ -81,24 +81,25 @@ class JblWidgetProvider : AppWidgetProvider() {
         )
     }
 
-    override fun onReceive(context: Context, intent: Intent) {
+     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_SEND_CMD) {
             val hex = intent.getStringExtra(EXTRA_HEX) ?: return
             val modeName = intent.getStringExtra(EXTRA_NAME) ?: ""
             val modeId = intent.getIntExtra(EXTRA_MODE_ID, 0)
 
+            val manager = AppWidgetManager.getInstance(context)
+            val ids = manager.getAppWidgetIds(ComponentName(context, JblWidgetProvider::class.java))
+
+            // 1. МГНОВЕННО красим в оранжевый сразу при нажатии (до подключения по Bluetooth)
+            for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, modeId))
+
             val pendingResult = goAsync()
             thread {
                 val success = sendHexCommand(context, hex, modeName)
-                if (success) {
-                    val manager = AppWidgetManager.getInstance(context)
-                    val ids = manager.getAppWidgetIds(ComponentName(context, JblWidgetProvider::class.java))
-
-                    for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, modeId))
-                    Thread.sleep(1200)
-                    for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, 0))
-                }
+                // 2. Если команда ушла — держим подсветку ещё 400 мс, если ошибка — гасим сразу
+                if (success) Thread.sleep(400)
+                for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, 0))
                 pendingResult.finish()
             }
         }
