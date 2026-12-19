@@ -38,12 +38,11 @@ class JblWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         for (appWidgetId in appWidgetIds) {
-            val views = buildRemoteViews(context, 0)
-            appWidgetManager.updateAppWidget(appWidgetId, views)
+            appWidgetManager.updateAppWidget(appWidgetId, buildRemoteViews(context, 0))
         }
     }
 
-      private fun buildRemoteViews(context: Context, flashModeId: Int): RemoteViews {
+    private fun buildRemoteViews(context: Context, flashModeId: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_jbl)
 
         views.setOnClickPendingIntent(R.id.btn_anc, getPendingIntent(context, 1, CMD_ANC, "ANC"))
@@ -66,7 +65,6 @@ class JblWidgetProvider : AppWidgetProvider() {
 
         return views
     }
-
 
     private fun getPendingIntent(context: Context, modeId: Int, hex: String, name: String): PendingIntent {
         val intent = Intent(context, JblWidgetProvider::class.java).apply {
@@ -96,7 +94,7 @@ class JblWidgetProvider : AppWidgetProvider() {
                 if (success) {
                     val manager = AppWidgetManager.getInstance(context)
                     val ids = manager.getAppWidgetIds(ComponentName(context, JblWidgetProvider::class.java))
-                    
+
                     for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, modeId))
                     Thread.sleep(1200)
                     for (id in ids) manager.updateAppWidget(id, buildRemoteViews(context, 0))
