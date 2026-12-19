@@ -2,49 +2,121 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#CC1E1E1E"
+    android:background="@drawable/bg_widget"
     android:gravity="center"
     android:orientation="horizontal"
-    android:padding="4dp">
+    android:padding="8dp">
 
-    <Button
+    <LinearLayout
         android:id="@+id/btn_anc"
-        style="@style/Widget.AppCompat.Button.Small"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_margin="4dp"
         android:layout_weight="1"
-        android:text="ANC"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp" />
+        android:background="@drawable/bg_btn_inactive"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
 
-    <Button
+        <ImageView
+            android:id="@+id/icon_anc"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:src="@drawable/ic_anc" />
+
+        <TextView
+            android:id="@+id/text_anc"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="ANC"
+            android:textColor="#E0E0E0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/btn_ambient"
-        style="@style/Widget.AppCompat.Button.Small"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_margin="4dp"
         android:layout_weight="1"
-        android:text="Ambient"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp" />
+        android:background="@drawable/bg_btn_inactive"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
 
-    <Button
+        <ImageView
+            android:id="@+id/icon_ambient"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:src="@drawable/ic_ambient" />
+
+        <TextView
+            android:id="@+id/text_ambient"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Ambient"
+            android:textColor="#E0E0E0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/btn_talkthru"
-        style="@style/Widget.AppCompat.Button.Small"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_margin="4dp"
         android:layout_weight="1"
-        android:text="Talk"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp" />
+        android:background="@drawable/bg_btn_inactive"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
 
-    <Button
+        <ImageView
+            android:id="@+id/icon_talkthru"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:src="@drawable/ic_talk" />
+
+        <TextView
+            android:id="@+id/text_talkthru"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Talk"
+            android:textColor="#E0E0E0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <LinearLayout
         android:id="@+id/btn_off"
-        style="@style/Widget.AppCompat.Button.Small"
         android:layout_width="0dp"
         android:layout_height="match_parent"
+        android:layout_margin="4dp"
         android:layout_weight="1"
-        android:text="Off"
-        android:textColor="#FFFFFF"
-        android:textSize="11sp" />
+        android:background="@drawable/bg_btn_inactive"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="4dp">
+
+        <ImageView
+            android:id="@+id/icon_off"
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:src="@drawable/ic_off" />
+
+        <TextView
+            android:id="@+id/text_off"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Off"
+            android:textColor="#E0E0E0"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
 </LinearLayout>
