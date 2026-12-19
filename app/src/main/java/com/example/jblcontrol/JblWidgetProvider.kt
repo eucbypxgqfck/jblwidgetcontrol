@@ -43,7 +43,7 @@ class JblWidgetProvider : AppWidgetProvider() {
         }
     }
 
-    private fun buildRemoteViews(context: Context, flashModeId: Int): RemoteViews {
+      private fun buildRemoteViews(context: Context, flashModeId: Int): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_jbl)
 
         views.setOnClickPendingIntent(R.id.btn_anc, getPendingIntent(context, 1, CMD_ANC, "ANC"))
@@ -54,18 +54,19 @@ class JblWidgetProvider : AppWidgetProvider() {
         val orange = Color.parseColor("#F15A24")
         val white = Color.parseColor("#E0E0E0")
 
+        views.setInt(R.id.btn_anc, "setBackgroundResource", if (flashModeId == 1) R.drawable.bg_btn_flash else R.drawable.bg_btn_inactive)
+        views.setInt(R.id.btn_ambient, "setBackgroundResource", if (flashModeId == 2) R.drawable.bg_btn_flash else R.drawable.bg_btn_inactive)
+        views.setInt(R.id.btn_talkthru, "setBackgroundResource", if (flashModeId == 3) R.drawable.bg_btn_flash else R.drawable.bg_btn_inactive)
+        views.setInt(R.id.btn_off, "setBackgroundResource", if (flashModeId == 4) R.drawable.bg_btn_flash else R.drawable.bg_btn_inactive)
+
         views.setTextColor(R.id.text_anc, if (flashModeId == 1) orange else white)
         views.setTextColor(R.id.text_ambient, if (flashModeId == 2) orange else white)
         views.setTextColor(R.id.text_talkthru, if (flashModeId == 3) orange else white)
         views.setTextColor(R.id.text_off, if (flashModeId == 4) orange else white)
 
-        views.setInt(R.id.icon_anc, "setColorFilter", if (flashModeId == 1) orange else white)
-        views.setInt(R.id.icon_ambient, "setColorFilter", if (flashModeId == 2) orange else white)
-        views.setInt(R.id.icon_talkthru, "setColorFilter", if (flashModeId == 3) orange else white)
-        views.setInt(R.id.icon_off, "setColorFilter", if (flashModeId == 4) orange else white)
-
         return views
     }
+
 
     private fun getPendingIntent(context: Context, modeId: Int, hex: String, name: String): PendingIntent {
         val intent = Intent(context, JblWidgetProvider::class.java).apply {
