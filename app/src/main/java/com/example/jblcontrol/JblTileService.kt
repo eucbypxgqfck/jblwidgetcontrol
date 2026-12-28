@@ -16,6 +16,10 @@ import kotlin.concurrent.thread
 
 class JblTileService : TileService() {
 
+    companion object {
+        private var lastActiveModeId: Int = 0
+    }
+
     override fun onStartListening() {
         super.onStartListening()
         val tile = qsTile ?: return
@@ -29,6 +33,9 @@ class JblTileService : TileService() {
             if (connected != null) {
                 qTile.label = connected.name
                 qTile.state = Tile.STATE_ACTIVE
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && lastActiveModeId != 0) {
+                    qTile.subtitle = JblBluetoothManager.getModeName(lastActiveModeId)
+                }
             } else {
                 qTile.label = "JBL Sound"
                 qTile.state = Tile.STATE_INACTIVE
@@ -49,11 +56,16 @@ class JblTileService : TileService() {
     private fun showControlDialog() {
         val dialog = Dialog(this)
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.setCanceledOnTouchOutside(true)
 
         val dp = resources.displayMetrics.density
         fun Int.dp(): Int = (this * dp).toInt()
 
         val isSending = AtomicBoolean(false)
+        var currentDeviceTitle = "JBL Sound"
+
+        val orangeColor = Color.parseColor("#F15A24")
+        val inactiveTextColor = Color.parseColor("#E0E0E0")
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -82,6 +94,20 @@ class JblTileService : TileService() {
             Triple(JblBluetoothManager.MODE_OFF, "Off", R.drawable.ic_off)
         )
 
+        val buttonHolders = mutableListOf<Triple<Int, LinearLayout, TextView>>()
+
+        fun highlightActiveMode(activeId: Int) {
+            for ((id, container, labelView) in buttonHolders) {
+                if (id == activeId) {
+                    container.setBackgroundResource(R.drawable.bg_btn_flash)
+                    labelView.setTextColor(orangeColor)
+                } else {
+                    container.setBackgroundResource(R.drawable.bg_btn_inactive)
+                    labelView.setTextColor(inactiveTextColor)
+                }
+            }
+        }
+
         for ((modeId, label, iconRes) in items) {
             val btn = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -101,40 +127,56 @@ class JblTileService : TileService() {
             val text = TextView(this).apply {
                 this.text = label
                 textSize = 12f
-                setTextColor(Color.parseColor("#E0E0E0"))
+                setTextColor(inactiveTextColor)
                 gravity = Gravity.CENTER
                 setPadding(0, 6.dp(), 0, 0)
             }
 
             btn.addView(icon)
             btn.addView(text)
+            buttonHolders.add(Triple(modeId, btn, text))
 
             btn.setOnClickListener {
                 if (!isSending.compareAndSet(false, true)) return@setOnClickListener
 
-                btn.setBackgroundResource(R.drawable.bg_btn_flash)
-                text.setTextColor(Color.parseColor("#F15A24"))
+                // Мгновенно подсвечиваем нажатую кнопку
+                highlightActiveMode(modeId)
 
                 thread {
-                    val ok = JblBluetoothManager.sendModeCommand(applicationContext, modeId)
-                    if (ok) {
-                        qsTile?.let { t ->
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                t.subtitle = JblBluetoothManager.getModeName(modeId)
-                            }
-                            t.updateTile()
-                        }
-                    }
+                    val result = JblBluetoothManager.sendModeCommandDetailed(applicationContext, modeId)
+
                     titleView.post {
-                        runCatching {
-                            if (dialog.isShowing) dialog.dismiss()
+                        if (result.success) {
+                            lastActiveModeId = modeId
+                            highlightActiveMode(modeId)
+                            qsTile?.let { t ->
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                    t.subtitle = JblBluetoothManager.getModeName(modeId)
+                                }
+                                t.updateTile()
+                            }
+                        } else {
+                            // Откатываем подсветку на прошлый активный режим и показываем причину в шапке
+                            highlightActiveMode(lastActiveModeId)
+                            titleView.text = result.message
+                            titleView.setTextColor(orangeColor)
+                            titleView.postDelayed({
+                                if (dialog.isShowing) {
+                                    titleView.text = currentDeviceTitle
+                                    titleView.setTextColor(Color.WHITE)
+                                }
+                            }, 2400)
                         }
+                        isSending.set(false)
                     }
                 }
             }
 
             row.addView(btn)
         }
+
+        // Подсвечиваем последний известный активный режим при открытии окна
+        highlightActiveMode(lastActiveModeId)
 
         root.addView(row)
         dialog.setContentView(root)
@@ -148,7 +190,9 @@ class JblTileService : TileService() {
         thread {
             val profile = runCatching { JblBluetoothManager.detectConnectedProfile(applicationContext) }.getOrNull()
             titleView.post {
-                titleView.text = profile?.name ?: "JBL не подключены"
+                currentDeviceTitle = profile?.name ?: "JBL не подключены"
+                titleView.text = currentDeviceTitle
+                titleView.setTextColor(Color.WHITE)
             }
         }
     }
