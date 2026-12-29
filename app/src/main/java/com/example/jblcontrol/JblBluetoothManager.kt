@@ -14,11 +14,10 @@ import android.os.Looper
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 object JblBluetoothManager {
@@ -28,29 +27,22 @@ object JblBluetoothManager {
     const val MODE_TALKTHRU = 3
     const val MODE_OFF = 4
 
-    data class CommandResult(
-        val success: Boolean,
-        val message: String,
-        val singleBudBlocked: Boolean = false
-    )
-
     data class HeadphoneProfile(
         val name: String,
         val macAddress: String,
         val serviceUuid: UUID,
         val rfcommChannel: Int,
-        val checkSingleBudBeforeAnc: Boolean,
+        val checkSingleBudResponse: Boolean,
         val commands: Map<Int, String>
     )
 
     private val PROFILES = listOf(
-        // JBL Tune 770NC
         HeadphoneProfile(
             name = "JBL Tune 770NC",
             macAddress = "A8:E6:E8:32:57:F3",
             serviceUuid = UUID.fromString("00000000-0000-0000-0000-99aabbccddeeff"),
             rfcommChannel = 21,
-            checkSingleBudBeforeAnc = false,
+            checkSingleBudResponse = false,
             commands = mapOf(
                 MODE_ANC to "055a0600060e000a0100",
                 MODE_AMBIENT to "055a0600060e000a0a04",
@@ -58,13 +50,12 @@ object JblBluetoothManager {
                 MODE_OFF to "055a0400060e000b"
             )
         ),
-        // JBL Wave Beam 2
         HeadphoneProfile(
             name = "JBL Wave Beam 2",
             macAddress = "C4:A9:B8:D7:D9:BA",
             serviceUuid = UUID.fromString("00000000-0000-0000-0099-aabbccddeeff"),
             rfcommChannel = 3,
-            checkSingleBudBeforeAnc = true,
+            checkSingleBudResponse = true,
             commands = mapOf(
                 MODE_ANC to "055a0700060e000a010101",
                 MODE_AMBIENT to "055a0700060e000a0a0401",
@@ -156,37 +147,30 @@ object JblBluetoothManager {
             null
         }
     }
-    fun sendModeCommand(context: Context, modeId: Int): Boolean {
-        return sendModeCommandDetailed(context, modeId).success
-    }
-
     @SuppressLint("MissingPermission")
-    fun sendModeCommandDetailed(context: Context, modeId: Int): CommandResult {
+    fun sendModeCommand(context: Context, modeId: Int): Boolean {
         val appContext = context.applicationContext
 
         if (!hasBluetoothPermission(appContext)) {
-            val msg = "Нет прав Bluetooth! Откройте приложение JBL Control"
-            showToast(appContext, msg)
-            return CommandResult(false, msg)
+            showToast(appContext, "Нет прав Bluetooth! Откройте приложение JBL Control")
+            return false
         }
 
         val bluetoothManager = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bluetoothManager?.adapter
 
         if (adapter == null || !adapter.isEnabled) {
-            val msg = "Включите Bluetooth"
-            showToast(appContext, msg)
-            return CommandResult(false, msg)
+            showToast(appContext, "Включите Bluetooth")
+            return false
         }
 
         val profile = detectConnectedProfile(appContext)
         if (profile == null) {
-            val msg = "Наушники JBL не подключены"
-            showToast(appContext, msg)
-            return CommandResult(false, msg)
+            showToast(appContext, "Наушники JBL не подключены")
+            return false
         }
 
-        val hex = profile.commands[modeId] ?: return CommandResult(false, "Неизвестный режим")
+        val hex = profile.commands[modeId] ?: return false
         val modeName = getModeName(modeId)
         val device = adapter.getRemoteDevice(profile.macAddress)
         var socket: BluetoothSocket? = null
@@ -195,9 +179,8 @@ object JblBluetoothManager {
             socket = device.createRfcommSocketToServiceRecord(profile.serviceUuid)
             socket.connect()
         } catch (se: SecurityException) {
-            val msg = "Нет прав Bluetooth! Откройте приложение JBL Control"
-            showToast(appContext, msg)
-            return CommandResult(false, msg)
+            showToast(appContext, "Нет прав Bluetooth! Откройте приложение JBL Control")
+            return false
         } catch (_: Exception) {
             try {
                 socket?.close()
@@ -205,9 +188,8 @@ object JblBluetoothManager {
                 socket = m.invoke(device, profile.rfcommChannel) as BluetoothSocket
                 socket.connect()
             } catch (_: Exception) {
-                val msg = "Ошибка связи с ${profile.name}"
-                showToast(appContext, msg)
-                return CommandResult(false, msg)
+                showToast(appContext, "Ошибка связи с ${profile.name}")
+                return false
             }
         }
 
@@ -215,68 +197,61 @@ object JblBluetoothManager {
             val outStream = socket!!.outputStream
             val inStream = socket.inputStream
 
-            // Для Wave Beam 2 перед ANC проверяем, что оба наушника вне кейса (маска 0x03)
-            if (profile.checkSingleBudBeforeAnc && modeId == MODE_ANC) {
-                val bothOut = areBothBudsActive(outStream, inStream)
-                if (!bothOut) {
-                    runCatching { socket.close() }
-                    val msg = "Для ANC достаньте оба наушника"
-                    showToast(appContext, msg)
-                    return CommandResult(false, msg, singleBudBlocked = true)
-                }
-            }
-
             outStream.write(hex.hexToByteArray())
             outStream.flush()
-            Thread.sleep(150)
-            runCatching { socket.close() }
 
-            val okMsg = "${profile.name}: $modeName"
-            showToast(appContext, okMsg)
-            CommandResult(true, okMsg)
+            if (profile.checkSingleBudResponse && modeId == MODE_ANC) {
+                val confirmed = isAncConfirmedWithTimeout(inStream)
+                runCatching { socket.close() }
+                if (!confirmed) {
+                    showToast(appContext, "Для ANC достаньте оба наушника")
+                    return false
+                }
+            } else {
+                Thread.sleep(150)
+                runCatching { socket.close() }
+            }
+
+            showToast(appContext, "${profile.name}: $modeName")
+            true
         } catch (_: Exception) {
             runCatching { socket?.close() }
-            val errMsg = "Ошибка отправки команды"
-            showToast(appContext, errMsg)
-            CommandResult(false, errMsg)
+            showToast(appContext, "Ошибка отправки команды")
+            false
         }
     }
 
-    // Отправляем запрос 05 5A 02 00 80 2C и ждём ответ 05 5B 03 00 80 2C <MASK>
-    // MASK == 0x03 означает, что активны оба наушника (L + R)
-    private fun areBothBudsActive(outStream: OutputStream, inStream: InputStream): Boolean {
-        val budMask = AtomicInteger(-1)
+    private fun isAncConfirmedWithTimeout(inStream: InputStream): Boolean {
+        val confirmed = AtomicBoolean(false)
         val latch = CountDownLatch(1)
-
-        try {
-            outStream.write("055a0200802c".hexToByteArray())
-            outStream.flush()
-        } catch (_: Exception) {
-            return true
-        }
 
         thread(isDaemon = true) {
             try {
-                val deadline = System.currentTimeMillis() + 350L
+                val deadline = System.currentTimeMillis() + 450L
                 val buffer = ByteArray(128)
                 while (System.currentTimeMillis() < deadline) {
                     if (inStream.available() > 0) {
                         val read = inStream.read(buffer)
-                        if (read >= 7) {
-                            for (i in 0..(read - 7)) {
+                        if (read >= 12) {
+                            for (i in 0..(read - 12)) {
                                 if (buffer[i] == 0x05.toByte() &&
                                     buffer[i + 1] == 0x5B.toByte() &&
-                                    buffer[i + 4] == 0x80.toByte() &&
-                                    buffer[i + 5] == 0x2C.toByte()
+                                    buffer[i + 4] == 0x06.toByte() &&
+                                    buffer[i + 5] == 0x0E.toByte() &&
+                                    buffer[i + 7] == 0x0A.toByte() &&
+                                    buffer[i + 8] == 0x01.toByte() &&
+                                    buffer[i + 9] == 0x01.toByte() &&
+                                    buffer[i + 10] == 0x01.toByte()
                                 ) {
-                                    budMask.set(buffer[i + 6].toInt() and 0xFF)
+                                    val statusByte = buffer[i + 11].toInt() and 0xFF
+                                    confirmed.set(statusByte == 0x00)
                                     latch.countDown()
                                     return@thread
                                 }
                             }
                         }
                     }
-                    Thread.sleep(20)
+                    Thread.sleep(25)
                 }
             } catch (_: Exception) {
             } finally {
@@ -285,13 +260,10 @@ object JblBluetoothManager {
         }
 
         try {
-            latch.await(400, TimeUnit.MILLISECONDS)
+            latch.await(500, TimeUnit.MILLISECONDS)
         } catch (_: InterruptedException) {
         }
-
-        val mask = budMask.get()
-        // Если ответ пришёл и маска не равна 0x03 (оба вкладыша) — значит, один в кейсе
-        return mask == -1 || mask == 0x03
+        return confirmed.get()
     }
 
     private fun String.hexToByteArray(): ByteArray {
